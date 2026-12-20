@@ -7,7 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 BASE_DIR = Path(__file__).parent
 DATABASE = BASE_DIR / "instance" / "requests.db"
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "training-secret-key"
+app.config["SECRET_KEY"] = __import__("os").environ.get("SECRET_KEY", "training-secret-key")
 
 CATEGORIES = ["Компьютер", "Проектор и звук", "Программное обеспечение", "Мероприятие", "Интернет", "Другое"]
 STATUSES = ["Новая", "В работе", "Выполнена", "Отклонена"]
