@@ -54,3 +54,18 @@ def test_admin_can_create_user_and_new_user_can_login(client):
     client.get("/logout")
     response = client.post("/login", data={"username": "petrova", "password": "strong123"}, follow_redirects=True)
     assert "Мои заявки" in response.get_data(as_text=True)
+
+
+def test_admin_panel_is_hidden_from_teacher_and_admin_can_edit_user(client):
+    response = login(client, 1)
+    assert "ADMIN" not in response.get_data(as_text=True)
+    response = client.get("/admin", follow_redirects=True)
+    assert "Раздел доступен только администраторам" in response.get_data(as_text=True)
+    login(client, 2)
+    response = client.get("/admin")
+    assert "Пользователи системы" in response.get_data(as_text=True)
+    response = client.post("/users/1/update", data={"name": "Новое имя", "username": "new_teacher", "role": "teacher", "password": "newpass123"}, follow_redirects=True)
+    assert "Данные пользователя обновлены" in response.get_data(as_text=True)
+    client.get("/logout")
+    response = client.post("/login", data={"username": "new_teacher", "password": "newpass123"}, follow_redirects=True)
+    assert "Мои заявки" in response.get_data(as_text=True)

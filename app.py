@@ -132,11 +132,56 @@ def create_request():
     if priority not in PRIORITIES:
         priority = "Обычный"
     db = get_db()
-    db.execute("INSERT INTO requests(teacher_id, category, description, room, desired_date, priority) VALUES (?, ?, ?, ?, ?, ?)", (user["id"], category, description, room, request.form.get("desired_date") or None, priority))
+    db.execute("INSERT INTO requests(teacher_id, category, description, room, priority) VALUES (?, ?, ?, ?, ?)", (user["id"], category, description, room, priority))
     db.commit()
     db.close()
     flash("Заявка создана", "success")
     return redirect(url_for("index"))
+
+
+@app.get("/admin")
+def admin_panel():
+    user = current_user()
+    if not user or user["role"] != "admin":
+        flash("Раздел доступен только администраторам", "error")
+        return redirect(url_for("index"))
+    db = get_db()
+    users = db.execute("SELECT id, name, username, role FROM users ORDER BY role, name").fetchall()
+    db.close()
+    return render_template("admin.html", users=users)
+
+
+@app.post("/users/<int:user_id>/update")
+def update_user(user_id):
+    admin = current_user()
+    if not admin or admin["role"] != "admin":
+        flash("Раздел доступен только администраторам", "error")
+        return redirect(url_for("index"))
+    name = request.form.get("name", "").strip()
+    username = request.form.get("username", "").strip()
+    role = request.form.get("role", "teacher")
+    new_password = request.form.get("password", "")
+    if not name or not username or role not in {"teacher", "admin"}:
+        flash("Имя, логин и роль обязательны", "error")
+        return redirect(url_for("admin_panel"))
+    db = get_db()
+    duplicate = db.execute("SELECT id FROM users WHERE username = ? AND id != ?", (username, user_id)).fetchone()
+    if duplicate:
+        db.close()
+        flash("Такой логин уже используется", "error")
+        return redirect(url_for("admin_panel"))
+    if new_password:
+        if len(new_password) < 6:
+            db.close()
+            flash("Новый пароль должен содержать минимум 6 символов", "error")
+            return redirect(url_for("admin_panel"))
+        db.execute("UPDATE users SET name = ?, username = ?, role = ?, password_hash = ? WHERE id = ?", (name, username, role, generate_password_hash(new_password), user_id))
+    else:
+        db.execute("UPDATE users SET name = ?, username = ?, role = ? WHERE id = ?", (name, username, role, user_id))
+    db.commit()
+    db.close()
+    flash("Данные пользователя обновлены", "success")
+    return redirect(url_for("admin_panel"))
 
 
 @app.post("/requests/<int:request_id>/update")
@@ -179,7 +224,7 @@ def create_user():
         flash("Такой логин уже используется", "error")
     finally:
         db.close()
-    return redirect(url_for("index"))
+    return redirect(url_for("admin_panel"))
 
 
 if __name__ == "__main__":
