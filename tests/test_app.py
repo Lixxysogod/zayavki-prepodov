@@ -18,7 +18,9 @@ def client(monkeypatch):
 
 
 def login(client, user_id):
-    return client.post("/login", data={"user_id": user_id}, follow_redirects=True)
+    credentials = {1: ("paklin_306", "asdqwezxc123"), 2: ("Admin", "Admin123")}
+    username, password = credentials[user_id]
+    return client.post("/login", data={"username": username, "password": password}, follow_redirects=True)
 
 
 def test_teacher_can_create_request(client):
@@ -43,3 +45,12 @@ def test_teacher_cannot_update_request(client):
     login(client, 1)
     response = client.post("/requests/1/update", data={"status": "Выполнена"}, follow_redirects=True)
     assert "Недостаточно прав" in response.get_data(as_text=True)
+
+
+def test_admin_can_create_user_and_new_user_can_login(client):
+    login(client, 2)
+    response = client.post("/users", data={"name": "Петрова Анна", "username": "petrova", "password": "strong123", "role": "teacher"}, follow_redirects=True)
+    assert "Пользователь создан" in response.get_data(as_text=True)
+    client.get("/logout")
+    response = client.post("/login", data={"username": "petrova", "password": "strong123"}, follow_redirects=True)
+    assert "Мои заявки" in response.get_data(as_text=True)

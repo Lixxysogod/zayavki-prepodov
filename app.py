@@ -1,8 +1,8 @@
-from datetime import date
 from pathlib import Path
 import sqlite3
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).parent
 DATABASE = BASE_DIR / "instance" / "requests.db"
@@ -27,7 +27,9 @@ def init_db():
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
-        role TEXT NOT NULL CHECK(role IN ('teacher', 'admin'))
+        role TEXT NOT NULL CHECK(role IN ('teacher', 'admin')),
+        username TEXT,
+        password_hash TEXT
     );
     CREATE TABLE IF NOT EXISTS requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,8 +44,19 @@ def init_db():
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     """)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+    if "username" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN username TEXT")
+    if "password_hash" not in columns:
+        db.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
     if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-        db.executemany("INSERT INTO users(name, role) VALUES (?, ?)", [("Иван Иванов", "teacher"), ("Администратор ИТ", "admin")])
+        db.executemany("INSERT INTO users(name, role, username, password_hash) VALUES (?, ?, ?, ?)", [
+            ("Иван Иванов", "teacher", "paklin_306", generate_password_hash("asdqwezxc123")),
+            ("Администратор ИТ", "admin", "Admin", generate_password_hash("Admin123")),
+        ])
+    else:
+        db.execute("UPDATE users SET username = ?, password_hash = ? WHERE id = 1 AND role = 'teacher' AND (username IS NULL OR username = '')", ("paklin_306", generate_password_hash("asdqwezxc123")))
+        db.execute("UPDATE users SET username = ?, password_hash = ? WHERE id = 2 AND role = 'admin' AND (username IS NULL OR username = '')", ("Admin", generate_password_hash("Admin123")))
     db.commit()
     db.close()
 
@@ -85,18 +98,16 @@ def index():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        user_id = request.form.get("user_id", type=int)
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
         db = get_db()
-        user = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        user = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         db.close()
-        if user:
+        if user and user["password_hash"] and check_password_hash(user["password_hash"], password):
             session["user_id"] = user["id"]
             return redirect(url_for("index"))
-        flash("Выберите пользователя", "error")
-    db = get_db()
-    users = db.execute("SELECT * FROM users ORDER BY role, name").fetchall()
-    db.close()
-    return render_template("login.html", users=users)
+        flash("Неверный логин или пароль", "error")
+    return render_template("login.html")
 
 
 @app.get("/logout")
@@ -143,6 +154,31 @@ def update_request(request_id):
     db.commit()
     db.close()
     flash("Заявка обновлена", "success")
+    return redirect(url_for("index"))
+
+
+@app.post("/users")
+def create_user():
+    user = current_user()
+    if not user or user["role"] != "admin":
+        flash("Создавать пользователей может только администратор", "error")
+        return redirect(url_for("index"))
+    name = request.form.get("name", "").strip()
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "")
+    role = request.form.get("role", "teacher")
+    if not name or not username or len(password) < 6 or role not in {"teacher", "admin"}:
+        flash("Заполните имя, логин и пароль не короче 6 символов", "error")
+        return redirect(url_for("index"))
+    db = get_db()
+    try:
+        db.execute("INSERT INTO users(name, role, username, password_hash) VALUES (?, ?, ?, ?)", (name, role, username, generate_password_hash(password)))
+        db.commit()
+        flash("Пользователь создан", "success")
+    except sqlite3.IntegrityError:
+        flash("Такой логин уже используется", "error")
+    finally:
+        db.close()
     return redirect(url_for("index"))
 
 
